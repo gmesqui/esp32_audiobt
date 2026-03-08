@@ -10,6 +10,9 @@
 // LED de la placa (GPIO2 en NodeMCU ESP32)
 #define LED_PIN 2
 
+// Mute del amplificador (TPA3128: HIGH = mute, LOW = sin mute; 3.3V compatible)
+#define AMP_MUTE_GPIO 16
+
 // Sonidos de conexión/desconexión: 44.1 kHz, 16 bit estéreo
 const int TONE_SAMPLE_RATE = 44100;
 const int TONE_BUF_SAMPLES = 512;
@@ -87,6 +90,7 @@ void connection_state_changed(esp_a2d_connection_state_t state, void*) {
         if (disconnect_beep_ready) {
             i2s.write((const uint8_t*)disconnect_beep, sizeof(disconnect_beep));
         }
+        digitalWrite(AMP_MUTE_GPIO, HIGH);
         sound_to_play = 0;
     } else {
         bt_connected = (state == ESP_A2D_CONNECTION_STATE_CONNECTED);
@@ -107,6 +111,9 @@ void setup() {
 
     pinMode(LED_PIN, OUTPUT);
     digitalWrite(LED_PIN, LOW);
+
+    pinMode(AMP_MUTE_GPIO, OUTPUT);
+    digitalWrite(AMP_MUTE_GPIO, HIGH);
 
     Serial.println("[I2S] Configurando I2S...");
     auto cfg = i2s.defaultConfig(TX_MODE);
@@ -143,6 +150,7 @@ void loop() {
     if (s == 1) {
         sound_to_play = 0;
         Serial.println("[BT] Reproduciendo sonido conexion...");
+        digitalWrite(AMP_MUTE_GPIO, LOW);
         delay(30);
         play_connected_sound();
         a2dp_sink.set_volume(VOLUME_DEFAULT);
@@ -153,6 +161,13 @@ void loop() {
         sound_to_play = 0;
         Serial.println("[BT] Sonido desconexion (ya reproducido en callback).");
         return;
+    }
+
+    bool want_amp_mute = !bt_connected || (!audio_playing && sound_to_play == 0);
+    static bool last_amp_muted = true;
+    if (want_amp_mute != last_amp_muted) {
+        digitalWrite(AMP_MUTE_GPIO, want_amp_mute ? HIGH : LOW);
+        last_amp_muted = want_amp_mute;
     }
 
     unsigned long now = millis();
